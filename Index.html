@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Chatbot Trường Đại học— Demo</title>
+  <style>
+    :root{--bg:#f4f7fb;--card:#ffffff;--accent:#2563eb;--muted:#6b7280}
+    *{box-sizing:border-box;font-family:Inter, ui-sans-serif, system-ui}
+    body{margin:0;background:linear-gradient(180deg,#eef2ff 0%,var(--bg) 100%);min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px}
+    .app{width:100%;max-width:880px;background:var(--card);border-radius:12px;box-shadow:0 10px 30px rgba(2,6,23,0.08);overflow:hidden}
+    header{padding:20px 24px;border-bottom:1px solid #eef2ff;display:flex;align-items:center;gap:12px}
+    header h1{font-size:18px;margin:0}
+    main{display:grid;grid-template-columns:1fr 360px;gap:16px;padding:20px}
+    .panel{background:#fff;border-radius:10px;padding:14px;border:1px solid #f1f5f9}
+    .chat{height:560px;display:flex;flex-direction:column}
+    .messages{flex:1;overflow:auto;padding:12px;display:flex;flex-direction:column;gap:8px}
+    .msg{max-width:78%;padding:10px 12px;border-radius:10px;font-size:14px;white-space:pre-wrap}
+    .msg.user{align-self:flex-end;background:linear-gradient(90deg,#e0f2fe,#bae6fd);color:#0f172a}
+    .msg.bot{align-self:flex-start;background:#f8fafc;border:1px solid #eef2ff;color:#0f172a}
+    .input-row{display:flex;gap:8px;padding-top:10px}
+    .input-row input{flex:1;padding:10px 12px;border-radius:8px;border:1px solid #e6eef8;font-size:14px}
+    .btn{background:var(--accent);color:white;padding:10px 14px;border-radius:8px;border:0;cursor:pointer}
+    mark{background:#fde68a;padding:0 2px;border-radius:3px}
+  </style>
+</head>
+<body>
+  <div class="app">
+    <header>
+      <h1>Chatbot Trường Đại học (Rule-based)</h1>
+      <div style="margin-left:auto;color:var(--muted);font-size:13px">Highlight từ khóa</div>
+    </header>
+
+    <main>
+      <!-- Khung chat -->
+      <section class="panel chat">
+        <div class="messages" id="messages"></div>
+        <div class="input-row">
+          <input id="input" type="text" placeholder="Gõ câu hỏi... (ví dụ: học phí, ký túc xá)" />
+          <button id="send" class="btn">Gửi</button>
+        </div>
+      </section>
+
+      <!-- Danh sách luật -->
+      <aside class="panel">
+        <h3>Luật đã cài sẵn</h3>
+        <div id="rules"></div>
+      </aside>
+    </main>
+  </div>
+
+  <script>
+    const RULES = [
+      {keywords: ['giờ','mở cửa','làm việc'], response: 'Phòng đào tạo làm việc từ 7h30 - 11h30 và 13h00 - 16h30, từ thứ 2 đến thứ 6.'},
+      {keywords: ['thư viện','giờ thư viện'], response: 'Thư viện mở cửa từ 8h sáng đến 8h tối, trừ Chủ Nhật.'},
+      {keywords: ['học phí','bao nhiêu'], response: 'Mức học phí trung bình khoảng 10 triệu VNĐ / học kỳ (tùy ngành).'},
+      {keywords: ['đăng ký học phần','chọn môn','đăng ký môn'], response: 'Sinh viên đăng ký học phần qua cổng SIS từ tuần thứ 2 mỗi học kỳ.'},
+      {keywords: ['liên hệ','số điện thoại'], response: 'Liên hệ phòng đào tạo qua số: (024) 3xxxxxxx.'},
+      {keywords: ['địa chỉ','ở đâu'], response: 'Trường tại: Số 1 Đại Cồ Việt, Hai Bà Trưng, Hà Nội.'},
+      {keywords: ['wifi','mạng'], response: 'Wifi sinh viên: SSID = Student, mật khẩu tại văn phòng CNTT.'},
+      {keywords: ['tốt nghiệp','ra trường'], response: 'Điều kiện tốt nghiệp: đủ tín chỉ, đạt chuẩn tiếng Anh B1, hoàn thành học phí.'},
+      {keywords: ['ký túc xá','ktx'], response: 'Ký túc xá tại cơ sở 2, giá phòng từ 300.000 VNĐ / tháng.'},
+      {keywords: ['ngành học','khoa'], response: 'Trường có 10 khoa: CNTT, Kinh tế, Luật, Ngoại ngữ, Xã hội học...'}
+    ];
+
+    // hiển thị rule bên phải
+    const rulesEl = document.getElementById('rules');
+    RULES.forEach((r,i)=>{
+      const el=document.createElement('div');
+      el.style.fontSize="13px";el.style.marginBottom="6px";
+      el.innerHTML = `${i+1}. Nếu chứa: "${r.keywords.join('", "')}"<br>→ "${r.response}"`;
+      rulesEl.appendChild(el);
+    });
+
+    // bỏ dấu
+    function removeDiacritics(str){
+      return str.normalize('NFD').replace(/\p{Diacritic}/gu,'').toLowerCase();
+    }
+
+    // tìm rule
+    function findRule(message){
+      const norm=removeDiacritics(message);
+      for(const r of RULES){
+        for(const k of r.keywords){
+          if(norm.includes(removeDiacritics(k))) return r;
+        }
+      }
+      return null;
+    }
+
+    // highlight keywords trong trả lời
+    function highlightResponse(resp, msg, rule){
+      let out = resp;
+      rule.keywords.forEach(k=>{
+        const regex = new RegExp(`(${k})`,'gi');
+        out = out.replace(regex,"<mark>$1</mark>");
+      });
+      return out;
+    }
+
+    // DOM
+    const messagesEl=document.getElementById('messages');
+    function appendMessage(text,who='bot',html=false){
+      const div=document.createElement('div');
+      div.className='msg '+(who==='user'?'user':'bot');
+      if(html) div.innerHTML=text; else div.textContent=text;
+      messagesEl.appendChild(div);
+      messagesEl.scrollTop=messagesEl.scrollHeight;
+    }
+
+    // sự kiện
+    const inputEl=document.getElementById('input');
+    document.getElementById('send').addEventListener('click',handleSend);
+    inputEl.addEventListener('keydown',e=>{if(e.key==='Enter'){handleSend()}});
+
+    appendMessage('Xin chào! Bạn muốn hỏi gì nào?');
+
+    function handleSend(){
+      const text=inputEl.value.trim();
+      if(!text) return;
+      appendMessage(text,'user');
+      inputEl.value='';
+      const rule=findRule(text);
+      if(rule){
+        const resp = highlightResponse(rule.response,text,rule);
+        setTimeout(()=>appendMessage(resp,'bot',true),400);
+      } else {
+        setTimeout(()=>appendMessage('Xin lỗi, mình chưa có thông tin cho câu hỏi này. Thử hỏi về học phí, ký túc xá, wifi...'),400);
+      }
+    }
+  </script>
+</body>
+</html>
